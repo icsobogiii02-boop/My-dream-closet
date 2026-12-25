@@ -1,0 +1,9 @@
+{
+  "name": "Wardrobe",
+  "short_name": "Wardrobe",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffafc",
+  "theme_color": "#f7e9ee",
+  "icons": []
+}
