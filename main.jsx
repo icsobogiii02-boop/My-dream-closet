@@ -140,6 +140,7 @@ function TinyItem({item,onRemove}){if(!item)return null;return <div className="t
 function OutfitGrid({outfits,itemById,onDelete}){if(!outfits.length)return <Empty title="No saved outfits yet" text="Create your first outfit and it will appear here."/>;return <div className="outfit-grid">{outfits.map(o=><article className="outfit-card" key={o.id}><div className="outfit-card-grid">{o.items.slice(0,4).map(id=>{const x=itemById(id);return x?<div key={id}>{x.image?<img src={x.image}/>:<ShirtIcon/>}</div>:null})}</div><div className="outfit-card-info"><div><b>{o.name}</b><small>{o.occasion}</small></div><button className="icon-btn" onClick={()=>onDelete(o.id)} aria-label="Delete outfit"><Trash2 size={16}/></button></div></article>)}</div>}
 function Empty({title,text,action,label}){return <div className="empty-state"><div className="empty-heart">♡</div><h3>{title}</h3><p>{text}</p>{action&&<button className="primary small" onClick={action}>{label}</button>}</div>}
 function Modal({title,onClose,children,wide}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className={`modal ${wide?"wide":""}`}><div className="modal-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose}><X/></button></div><div className="modal-body">{children}</div></div></div>}
+
 function ItemModal({initial,onClose,onSave,onDelete}) {
   const [name,setName]=useState(initial?.name||"");
   const [category,setCategory]=useState(initial?.category||"Tops");
@@ -148,19 +149,103 @@ function ItemModal({initial,onClose,onSave,onDelete}) {
   const [brand,setBrand]=useState(initial?.brand||"");
   const [seasons,setSeasons]=useState(initial?.seasons||[]);
   const [image,setImage]=useState(initial?.image||"");
+  const [originalPreview,setOriginalPreview]=useState("");
+  const [processedPreview,setProcessedPreview]=useState("");
+  const [processing,setProcessing]=useState(false);
+  const [error,setError]=useState("");
   const input=useRef(null);
-  const upload=e=>{const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>setImage(reader.result);reader.readAsDataURL(f)};
+
+  const upload=async e=>{
+    const file=e.target.files?.[0];
+    if(!file)return;
+
+    setError("");
+    setOriginalPreview(URL.createObjectURL(file));
+    setProcessedPreview("");
+    setProcessing(true);
+
+    try {
+      const result=await removeBackground(file);
+      const reader=new FileReader();
+
+      reader.onload=()=>{
+        setProcessedPreview(reader.result);
+        setProcessing(false);
+      };
+
+      reader.onerror=()=>{
+        setError("Could not load the processed image. Please try again.");
+        setProcessing(false);
+      };
+
+      reader.readAsDataURL(result);
+    } catch(err) {
+      console.error("Background removal failed:",err);
+      setError("Background removal failed. Please try another photo.");
+      setProcessing(false);
+    }
+
+    e.target.value="";
+  };
+
+  const acceptImage=()=>{
+    setImage(processedPreview);
+    setOriginalPreview("");
+    setProcessedPreview("");
+    setError("");
+  };
+
+  const cancelPreview=()=>{
+    if(originalPreview)URL.revokeObjectURL(originalPreview);
+    setOriginalPreview("");
+    setProcessedPreview("");
+    setError("");
+  };
+
   const toggle=s=>setSeasons(p=>p.includes(s)?p.filter(x=>x!==s):[...p,s]);
+
   return <Modal title={initial?"Edit item":"Add to your closet"} onClose={onClose}>
-    <div className="upload-area" onClick={()=>input.current?.click()}>{image?<img src={image}/>:<><Upload size={25}/><b>Upload a clothing photo</b><small>Choose a photo from your device</small></>}<input ref={input} type="file" accept="image/*" hidden onChange={upload}/></div>
+    <div className="upload-area" onClick={()=>!processing&&input.current?.click()}>
+      {image?<img src={image} alt="Clothing item"/>:
+        <><Upload size={25}/><b>Upload a clothing photo</b><small>Choose a photo from your device</small></>}
+      <input ref={input} type="file" accept="image/*" hidden onChange={upload}/>
+    </div>
+
+    {processing&&<p className="muted small-text">Removing background automatically... Please wait.</p>}
+
+    {originalPreview&&<div className="field-label">
+      <b>Image preview</b>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:10}}>
+        <div>
+          <small>Original</small>
+          <img src={originalPreview} alt="Original photo" style={{width:"100%",height:150,objectFit:"contain",borderRadius:12,background:"#fff5f8"}}/>
+        </div>
+        <div>
+          <small>Background removed</small>
+          {processedPreview?
+            <img src={processedPreview} alt="Processed clothing" style={{width:"100%",height:150,objectFit:"contain",borderRadius:12,background:"#fff5f8"}}/>:
+            <div style={{height:150,display:"grid",placeItems:"center",background:"#fff5f8",borderRadius:12}}>Processing...</div>}
+        </div>
+      </div>
+      {error&&<p className="small-text">{error}</p>}
+      {processedPreview&&<div style={{display:"flex",gap:8,marginTop:12}}>
+        <button type="button" className="primary full" onClick={acceptImage}>Accept</button>
+        <button type="button" className="secondary full" onClick={cancelPreview}>Cancel</button>
+      </div>}
+      {error&&<button type="button" className="primary full" onClick={()=>{cancelPreview();input.current?.click()}}>Try another photo</button>}
+    </div>}
+
     <label className="field-label">Item name<input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Blue straight jeans"/></label>
     <label className="field-label">Category<select value={category} onChange={e=>{setCategory(e.target.value);setType(CATEGORIES[e.target.value][0])}}>{Object.keys(CATEGORIES).map(c=><option key={c}>{c}</option>)}</select></label>
     <label className="field-label">Type<select value={type} onChange={e=>setType(e.target.value)}>{CATEGORIES[category].map(t=><option key={t}>{t}</option>)}</select></label>
     <label className="field-label">Color<input value={color} onChange={e=>setColor(e.target.value)} placeholder="e.g. Black"/></label>
     <label className="field-label">Brand (optional)<input value={brand} onChange={e=>setBrand(e.target.value)} placeholder="Brand"/></label>
     <div className="field-label">Seasons <div className="season-select">{SEASONS.map(s=><button type="button" className={seasons.includes(s)?"season active":"season"} onClick={()=>toggle(s)} key={s}>{s}</button>)}</div></div>
-    <button className="primary full" disabled={!name.trim()||!seasons.length} onClick={()=>onSave({name,category,type,color,brand,seasons,image,favorite:initial?.favorite||false})}>{initial?"Save changes":"Add to Closet"}</button>
+
+    <button className="primary full" disabled={!name.trim()||!seasons.length||processing||!!originalPreview} onClick={()=>onSave({name,category,type,color,brand,seasons,image,favorite:initial?.favorite||false})}>{initial?"Save changes":"Add to Closet"}</button>
+
     {initial&&<button className="danger full" onClick={()=>{onDelete(initial.id);onClose()}}><Trash2 size={15}/> Delete item</button>}
   </Modal>
 }
+
 createRoot(document.getElementById("root")).render(<App/>);
